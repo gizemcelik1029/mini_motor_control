@@ -1,9 +1,22 @@
+// TEKNOFEST Otonom Forklift - Alt Katman Motor Kontrol (ROS 2 Jazzy Uyumlu)
 // Sol motor (Sarı: 6, Yeşil: 4, Bordo: 3)
 const int ENA_L = 6, IN1_L = 4, IN2_L = 3;
 // Sağ motor (Lacivert: 5, Mor: 8, Mavi: 7)
 const int ENA_R = 5, IN1_R = 8, IN2_R = 7;
 
+// Güvenlik (Watchdog) zamanlayıcıları
+unsigned long sonKomutZamani = 0;
+unsigned long aktifGuvenlikSuresi = 0;
+bool motorAktif = false;
+
+const unsigned long ROS_WATCHDOG_MS = 600;     // ROS 2 akışı kesilirse 0.6 sn içinde dur
+const unsigned long MANUEL_WATCHDOG_MS = 5000; // Manuel testte 5 sn komut gelmezse dur
+
+char tampon[32];
+uint8_t tamponIndeks = 0;
+
 void motor(int en, int in1, int in2, int hiz) { // hiz: -255..255
+  hiz = constrain(hiz, -255, 255);
   digitalWrite(in1, (hiz > 0) ? HIGH : LOW);
   digitalWrite(in2, (hiz < 0) ? HIGH : LOW);
   analogWrite(en, abs(hiz));
@@ -12,22 +25,86 @@ void motor(int en, int in1, int in2, int hiz) { // hiz: -255..255
 void sur(int sol, int sag) {
   motor(ENA_L, IN1_L, IN2_L, sol);
   motor(ENA_R, IN1_R, IN2_R, sag);
+  motorAktif = (sol != 0 || sag != 0);
+}
+
+void manuelKomutIsle(char c) {
+  if (c >= 'A' && c <= 'Z') c = c - 'A' + 'a';
+  if (c == 'w')      sur(200, 200);
+  else if (c == 's') sur(-200, -200);
+  else if (c == 'a') sur(-150, 150);
+  else if (c == 'd') sur(150, -150);
+  else if (c == 'x') sur(0, 0);
+  else return;
+
+  sonKomutZamani = millis();
+  aktifGuvenlikSuresi = MANUEL_WATCHDOG_MS;
+}
+
+void paketIsle(char* satir) {
+  // Boş satırları atla
+  while (*satir == ' ' || *satir == '\t') satir++;
+  if (*satir == '\0') return;
+
+  // ROS 2 formatı: "sol_pwm,sag_pwm" (örnek: "180,180" veya "-140,140")
+  char* virgul = nullptr;
+  for (char* p = satir; *p != '\0'; p++) {
+    if (*p == ',') {
+      virgul = p;
+      break;
+    }
+  }
+
+  if (virgul != nullptr) {
+    *virgul = '\0';
+    int sol = atoi(satir);
+    int sag = atoi(virgul + 1);
+    sur(sol, sag);
+    sonKomutZamani = millis();
+    aktifGuvenlikSuresi = ROS_WATCHDOG_MS;
+  } else {
+    // Tek harfli manuel komut satır sonu ile gönderildiyse
+    manuelKomutIsle(satir[0]);
+  }
 }
 
 void setup() {
   int pinler[] = {ENA_L, IN1_L, IN2_L, ENA_R, IN1_R, IN2_R};
   for (int p : pinler) pinMode(p, OUTPUT);
-  Serial.begin(9600);
-  Serial.println("w: ileri, s: geri, a: sol, d: sag, x: dur");
+  sur(0, 0);
+
+  Serial.begin(115200);
+  Serial.println("READY | Manuel: w,a,s,d,x | ROS 2: sol_pwm,sag_pwm");
 }
 
 void loop() {
-  if (Serial.available()) {
-    char c = Serial.read();
-    if (c == 'w') sur(200, 200);
-    if (c == 's') sur(-200, -200);
-    if (c == 'a') sur(-150, 150);
-    if (c == 'd') sur(150, -150);
-    if (c == 'x') sur(0, 0);
+  while (Serial.available() > 0) {
+    char c = (char)Serial.read();
+
+    // Tampon boşken tek tuş manuel komut gelirse satır sonu beklemeden anında çalıştır
+    if (tamponIndeks == 0 &&
+        (c == 'w' || c == 's' || c == 'a' || c == 'd' || c == 'x' ||
+         c == 'W' || c == 'S' || c == 'A' || c == 'D' || c == 'X')) {
+      manuelKomutIsle(c);
+      continue;
+    }
+
+    if (c == '\n' || c == '\r') {
+      if (tamponIndeks > 0) {
+        tampon[tamponIndeks] = '\0';
+        paketIsle(tampon);
+        tamponIndeks = 0;
+      }
+    } else if (tamponIndeks < sizeof(tampon) - 1) {
+      tampon[tamponIndeks++] = c;
+    } else {
+      // Taşma durumunda tamponu sıfırla
+      tamponIndeks = 0;
+    }
+  }
+
+  // Güvenlik: Belirlenen sürede yeni komut gelmezse motorları otomatik durdur
+  if (motorAktif && (millis() - sonKomutZamani > aktifGuvenlikSuresi)) {
+    sur(0, 0);
   }
 }
