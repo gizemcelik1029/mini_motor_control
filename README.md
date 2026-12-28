@@ -1,8 +1,8 @@
 # Mini Motor Control (Arduino UNO + Dual L298N + ROS 2 Jazzy)
 
-TEKNOFEST Otonom Forklift / AGV hazırlık çalışmaları kapsamında **Ubuntu 24.04**, **ROS 2 Jazzy Jalisco**, **Arduino UNO** ve **2 adet L298N motor sürücü** kullanılarak geliştirilmiş diferansiyel sürüş (differential drive) DC motor kontrol uygulamasıdır.
+TEKNOFEST Otonom Forklift / AGV hazırlık çalışmaları kapsamında **Ubuntu 24.04**, **ROS 2 Jazzy Jalisco**, **Gazebo Harmonic**, **Arduino UNO** ve **2 adet L298N motor sürücü** kullanılarak geliştirilmiş diferansiyel sürüş (differential drive) DC motor kontrol uygulamasıdır.
 
-Proje hem **manuel seri port testini (`w, a, s, d, x`)** hem de **ROS 2 `/cmd_vel` (`geometry_msgs/msg/Twist`) üzerinden kademeli hız kontrolünü (`sol_pwm,sag_pwm`)** ve **iletişim kopma korumasını (watchdog auto-stop)** destekler.
+Proje; **zamanlı hazır rota sürüşünü (`auto_drive_sequence.py`)**, **klavyeden ROS 2 `/cmd_vel` kontrolünü**, **manuel seri port testini (`w, a, s, d, x`)** ve **iletişim kopma korumasını (watchdog auto-stop)** destekler.
 
 ## Proje Yapısı
 
@@ -10,7 +10,8 @@ Proje hem **manuel seri port testini (`w, a, s, d, x`)** hem de **ROS 2 `/cmd_ve
 mini_motor_control/
 ├── mini_motor_control.ino         # Arduino UNO motor sürücü yazılımı (ROS 2 + Manuel destekli)
 ├── ros2/
-│   └── cmd_vel_serial_bridge.py   # ROS 2 Jazzy (/cmd_vel -> USB Serial) köprü düğümü
+│   ├── cmd_vel_serial_bridge.py   # ROS 2 Jazzy (/cmd_vel -> USB Serial) köprü düğümü
+│   └── auto_drive_sequence.py     # Klavyesiz zamanlı otomatik sürüş görevi (10 sn düz, 10 sn sağ vb.)
 ├── circuit.png                    # Devre bağlantı şeması
 └── README.md
 ```
@@ -51,36 +52,37 @@ Arduino yazılımı iki formatı aynı anda destekler:
 
 ---
 
-## Kurulum ve Çalıştırma
+## Çalıştırma (Önce Gazebo Simülasyon, Sonra Gerçek Robot)
 
-### 1. Arduino UNO Tarafı
-1. `mini_motor_control.ino` dosyasını **Arduino IDE** ile açın.
-2. Kart olarak **Arduino Uno** ve ilgili portu (`/dev/ttyACM0` veya `/dev/ttyUSB0`) seçip kodu karta yükleyin (**Upload**).
-3. Manuel test için **Serial Monitor**'ü **`115200 baud`** hızında açıp `w`, `a`, `s`, `d`, `x` gönderebilirsiniz. *(ROS 2'ye bağlanmadan önce Serial Monitor penceresini kapatın.)*
-
-### 2. Ubuntu 24.04 & ROS 2 Jazzy Tarafı
-
-Gerekli paketlerin kurulu olduğundan emin olun:
+### Aşama 1: Gazebo Harmonic Simülasyonunda Otomatik Sürüş
 ```bash
-sudo apt update && sudo apt install -y python3-serial ros-jazzy-teleop-twist-keyboard
-sudo usermod -aG dialout $USER
+# Terminal 1: Gazebo
+gz sim -r diff_drive.sdf
+
+# Terminal 2: ROS 2 <-> Gazebo Köprüsü
+source /opt/ros/jazzy/setup.bash
+ros2 run ros_gz_bridge parameter_bridge "/model/vehicle_blue/cmd_vel@geometry_msgs/msg/Twist]gz.msgs.Twist" --ros-args -r /model/vehicle_blue/cmd_vel:=/cmd_vel
+
+# Terminal 3: Klavyesiz Hazır Sürüş Rotasını Başlat (10 sn düz, 10 sn sağ, 10 sn düz, 10 sn sol...)
+cd ~/mini_motor_control
+source /opt/ros/jazzy/setup.bash
+python3 ros2/auto_drive_sequence.py
 ```
 
-**Terminal 1 — ROS 2 ↔ Arduino Seri Köprüsünü Başlatın:**
+### Aşama 2: Gerçek Fiziksel Robotta Otomatik Sürüş
+1. `mini_motor_control.ino` dosyasını **Arduino IDE** ile Arduino UNO kartına bir kez yükleyin (**Upload**) ve Arduino IDE'yi kapatın.
+2. İki terminal açarak çalıştırın:
+
 ```bash
+# Terminal 1: ROS 2 <-> Arduino USB Seri Köprüsü
+cd ~/mini_motor_control
 source /opt/ros/jazzy/setup.bash
 python3 ros2/cmd_vel_serial_bridge.py
-```
-*(Not: Fiziksel Arduino takılı değilse düğüm otomatik olarak **TEST (Dry-Run)** modunda açılır; böylece robot olmadan da hesaplanan sağ/sol PWM değerlerini terminalden canlı izleyebilirsiniz.)*
 
-İsteğe bağlı parametrelerle çalıştırma:
-```bash
-python3 ros2/cmd_vel_serial_bridge.py --ros-args -p serial_port:=/dev/ttyACM0 -p wheel_base:=0.30 -p max_pwm:=220
-```
-
-**Terminal 2 — Klavye veya Otonom Sürüş (`/cmd_vel`) Başlatın:**
-```bash
+# Terminal 2: Klavyesiz Hazır Sürüş Rotasını Başlat
+cd ~/mini_motor_control
 source /opt/ros/jazzy/setup.bash
-ros2 run teleop_twist_keyboard teleop_twist_keyboard
+python3 ros2/auto_drive_sequence.py
 ```
-`i`, `j`, `l`, `,` tuşlarıyla gönderilen `/cmd_vel` hız komutları anlık olarak sağ ve sol motor PWM sinyallerine dönüştürülüp Arduino'ya iletilir (`k` tuşu durdurur).
+
+*(Dar alanda veya kısa USB kabloyla test ederken süreleri kısaltmak isterseniz `--ros-args -p time_scale:=0.3` parametresini ekleyebilir veya `ros2/auto_drive_sequence.py` içindeki `GOREV_ADIMLARI` listesini düzenleyebilirsiniz. Manuel klavye kontrolü isterseniz `ros2 run teleop_twist_keyboard teleop_twist_keyboard` komutunu kullanabilirsiniz.)*
