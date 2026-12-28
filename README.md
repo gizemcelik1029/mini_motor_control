@@ -1,8 +1,8 @@
-# Mini Motor Control (Arduino UNO + Dual L298N + ROS 2 Jazzy)
+# Mini Motor Control (Arduino UNO + L298N + ROS 2 Jazzy)
 
-TEKNOFEST Otonom Forklift / AGV hazırlık çalışmaları kapsamında **Ubuntu 24.04**, **ROS 2 Jazzy Jalisco**, **Gazebo Harmonic**, **Arduino UNO** ve **2 adet L298N motor sürücü** kullanılarak geliştirilmiş diferansiyel sürüş (differential drive) DC motor kontrol uygulamasıdır.
+TEKNOFEST Otonom Forklift / AGV hazırlık çalışmaları kapsamında **Ubuntu 24.04**, **ROS 2 Jazzy Jalisco**, **Arduino UNO** ve **tek L298N motor sürücü** (12V → 8V voltaj düşürücü ile) kullanılarak geliştirilmiş diferansiyel sürüş (differential drive) DC motor kontrol uygulamasıdır.
 
-Proje; **zamanlı hazır rota sürüşünü (`auto_drive_sequence.py`)**, **klavyeden ROS 2 `/cmd_vel` kontrolünü**, **manuel seri port testini (`w, a, s, d, x`)** ve **iletişim kopma korumasını (watchdog auto-stop)** destekler.
+Proje; **klavyeden `W, A, S, D` ile ROS 2 `/cmd_vel` kontrolünü (`wasd_teleop.py`)**, **USB seri port üzerinden orantısal PWM sürüşünü (`cmd_vel_serial_bridge.py`)**, **manuel seri monitör testini (`w, a, s, d, x`)** ve **iletişim kopma korumasını (watchdog auto-stop)** destekler.
 
 ## Proje Yapısı
 
@@ -13,26 +13,38 @@ mini_motor_control/
 │   ├── cmd_vel_serial_bridge.py   # ROS 2 Jazzy (/cmd_vel -> USB Serial) köprü düğümü
 │   ├── wasd_teleop.py             # W, A, S, D klavye kontrol düğümü (/cmd_vel)
 │   └── auto_drive_sequence.py     # İsteğe bağlı zamanlı otomatik sürüş görevi
-├── circuit.png                    # Devre bağlantı şeması
+├── circuit.png                    # İlk Cirkit Designer prototip şeması (referans)
 └── README.md
 ```
 
-## Devre Şeması
+## Gerçek Donanım Bağlantısı (Tek L298N + 12V→8V Besleme)
 
-![Devre Şeması](circuit.png)
+### Kontrol Pinleri (L298N Ön Sıra İğneleri, Soldan Sağa)
 
-## Pin Bağlantı Tablosu
+| L298N Pini | Arduino UNO Pini | Açıklama |
+| :---: | :---: | :--- |
+| **`ENA`** | **Pin 6 (PWM)** | Motor A (Sol) hız kontrolü *(siyah jumper kapağı çıkarılır)* |
+| **`IN1`** | **Pin 4** | Motor A (Sol) yön pini 1 |
+| **`IN2`** | **Pin 3** | Motor A (Sol) yön pini 2 |
+| **`IN3`** | **Pin 8** | Motor B (Sağ) yön pini 1 |
+| **`IN4`** | **Pin 7** | Motor B (Sağ) yön pini 2 |
+| **`ENB`** | **Pin 5 (PWM)** | Motor B (Sağ) hız kontrolü *(siyah jumper kapağı çıkarılır)* |
 
-| Motor Sürücü | Sürücü Pini | Kablo Rengi | Arduino UNO Pini | Açıklama |
-| :--- | :--- | :--- | :--- | :--- |
-| **Sol L298N** | `ENA` | Sarı | **Pin 6 (PWM)** | Sol motor hız kontrolü |
-| **Sol L298N** | `IN1` | Yeşil | **Pin 4** | Sol motor yön pini 1 |
-| **Sol L298N** | `IN2` | Bordo | **Pin 3** | Sol motor yön pini 2 |
-| **Sağ L298N** | `ENA` | Lacivert | **Pin 5 (PWM)** | Sağ motor hız kontrolü |
-| **Sağ L298N** | `IN1` | Mor | **Pin 8** | Sağ motor yön pini 1 |
-| **Sağ L298N** | `IN2` | Mavi | **Pin 7** | Sağ motor yön pini 2 |
-| **Her İki L298N** | `GND` | Turuncu/Kahve | **GND** | Ortak toprak (12V Akü `-` ile ortak) |
-| **Her İki L298N** | `+12V / VMS` | Pembe | — | 12V Akü `+` kutbu |
+### Güç, Motorlar ve Jumper Ayarları
+
+| Terminal / Jumper | Bağlantı |
+| :--- | :--- |
+| **`+12V` vidası** | 12V → **8V voltaj düşürücü (buck converter) `OUT+`** *(~2V sürücü kaybı sonrası sarı motorlara ideal ~6V ulaşır)* |
+| **`GND` vidası** | Voltaj düşürücü **`OUT-`** **ve Arduino UNO `GND`** (ortak toprak) |
+| **`+5V` vidası** | **Boş** *(Arduino bilgisayardan USB ile beslenir)* |
+| **`MotorA` (`OUT1–OUT2`)** | Sol motorun iki kablosu |
+| **`MotorB` (`OUT3–OUT4`)** | Sağ motorun iki kablosu |
+| **`5V Regülatör Jumper`** | **Takılı kalır** *(giriş gerilimi 8V ≤ 12V olduğu için çıkarılmaz)* |
+| **`ENA` / `ENB` Jumper** | **Çıkarılır** *(Arduino PWM pinleri `6` ve `5` ön sıradaki iğnelere bağlanır)* |
+
+> **Not:** Aşağıdaki `circuit.png` görseli, fiziksel robot gelmeden önce **Cirkit Designer** üzerinde hazırlanan ilk simülasyon şemasıdır; gerçek robottaki güncel bağlantı yukarıdaki **tek L298N + 8V** tablosuna göredir.
+
+![İlk Simülasyon Devre Şeması](circuit.png)
 
 ## Haberleşme Protokolü (`115200 baud`)
 
@@ -41,7 +53,7 @@ Arduino yazılımı iki formatı aynı anda destekler:
 1. **ROS 2 Kademeli Hız Formatı (`sol_pwm,sag_pwm\n`):**
    * `-255` ile `255` arasında bağımsız sol ve sağ PWM değerleri alır (ör. `180,180`, `-140,140`, `120,200`, `0,0`).
    * **Watchdog Koruması:** ROS 2 akışı kesilirse `600 ms` içinde motorları otomatik durdurur.
-2. **Manuel Klavye / Seri Monitör Test Formatı (`w, a, s, d, x`):**
+2. **Manuel Seri Monitör Test Formatı (`w, a, s, d, x`):**
 
 | Tuş | Hareket | Sol / Sağ PWM Değeri |
 | :---: | :--- | :---: |
@@ -53,37 +65,32 @@ Arduino yazılımı iki formatı aynı anda destekler:
 
 ---
 
-## Çalıştırma (Önce Gazebo Simülasyon, Sonra Gerçek Robot)
+## Çalıştırma (Gerçek Robot + ROS 2 Jazzy)
 
-### Aşama 1: Gazebo Harmonic Simülasyonunda WASD ile Sürüş
-```bash
-# Terminal 1: Gazebo
-gz sim -r diff_drive.sdf
+### 1. Arduino UNO'ya Kodu Yükleme (Bir Kez)
+1. `mini_motor_control.ino` dosyasını **Arduino IDE** ile açın.
+2. Kart olarak **Arduino UNO** ve portu (ör. `/dev/ttyUSB0`) seçip **`→` (Upload)** butonuna basın.
+3. Yükleme bittikten sonra (`Done uploading.`) Serial Monitor'de **`115200 baud`** hızında `READY | Manuel: w,a,s,d,x | ROS 2: sol_pwm,sag_pwm` mesajını doğrulayıp **Arduino IDE'yi tamamen kapatın**.
 
-# Terminal 2: ROS 2 <-> Gazebo Köprüsü
-source /opt/ros/jazzy/setup.bash
-ros2 run ros_gz_bridge parameter_bridge "/model/vehicle_blue/cmd_vel@geometry_msgs/msg/Twist]gz.msgs.Twist" --ros-args -r /model/vehicle_blue/cmd_vel:=/cmd_vel
-
-# Terminal 3: WASD Klavye Kontrolü
-cd ~/mini_motor_control
-source /opt/ros/jazzy/setup.bash
-python3 ros2/wasd_teleop.py
-```
-
-### Aşama 2: Gerçek Fiziksel Robotta WASD ile Sürüş
-1. `mini_motor_control.ino` dosyasını **Arduino IDE** ile Arduino UNO kartına bir kez yükleyin (**Upload**) ve Arduino IDE'yi kapatın.
-2. İki terminal açarak çalıştırın:
+### 2. ROS 2 ile `W, A, S, D` Sürüşü
 
 ```bash
 # Terminal 1: ROS 2 <-> Arduino USB Seri Köprüsü
 cd ~/mini_motor_control
+sudo chmod 666 /dev/ttyUSB0
 source /opt/ros/jazzy/setup.bash
 python3 ros2/cmd_vel_serial_bridge.py
 
-# Terminal 2: WASD Klavye Kontrolü (W: İleri, S: Geri, A: Sol, D: Sağ, X/Boşluk: Dur)
+# Terminal 2: WASD Klavye Kontrolü
 cd ~/mini_motor_control
 source /opt/ros/jazzy/setup.bash
 python3 ros2/wasd_teleop.py
 ```
 
-*(İsteğe bağlı: Klavyesiz otomatik rota için `python3 ros2/auto_drive_sequence.py`, standart ROS 2 klavye aracı için `ros2 run teleop_twist_keyboard teleop_twist_keyboard` kullanabilirsiniz.)*
+**Tuşlar:** `W` İleri, `S` Geri, `A` Sola dön, `D` Sağa dön, `X` / `Boşluk` Dur, `+` / `-` Hız artır / azalt, `Ctrl+C` Durdur ve çık.
+
+### Hızlı Notlar / Sorun Giderme
+* **Port adı farklıysa:** `ls /dev/ttyUSB* /dev/ttyACM*` ile kontrol edip `sudo chmod 666` komutunu o porta uygulayın (`cmd_vel_serial_bridge.py` portu otomatik bulur).
+* **Tekerlek ters dönüyorsa:** Kablo sökmeden `mini_motor_control.ino` içinde o motorun `IN1` ve `IN2` pin numaralarını yer değiştirip tekrar `Upload (→)` yapın.
+* **İsteğe bağlı araçlar:** Klavyesiz zamanlı sürüş için `python3 ros2/auto_drive_sequence.py`, standart ROS 2 aracı için `ros2 run teleop_twist_keyboard teleop_twist_keyboard` kullanılabilir.
+* **Gazebo testi (isteğe bağlı):** `gz sim -r diff_drive.sdf` ve `ros_gz_bridge` ile aynı `/cmd_vel` üzerinden `wasd_teleop.py` simülasyonda da çalışır.
