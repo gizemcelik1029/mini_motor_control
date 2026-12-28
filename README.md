@@ -11,7 +11,8 @@ mini_motor_control/
 ├── mini_motor_control.ino         # Arduino UNO motor sürücü yazılımı (ROS 2 + Manuel destekli)
 ├── ros2/
 │   ├── cmd_vel_serial_bridge.py   # ROS 2 Jazzy (/cmd_vel -> USB Serial) köprü düğümü
-│   └── auto_drive_sequence.py     # Klavyesiz zamanlı otomatik sürüş görevi (10 sn düz, 10 sn sağ vb.)
+│   ├── wasd_teleop.py             # W, A, S, D klavye kontrol düğümü (/cmd_vel)
+│   └── auto_drive_sequence.py     # İsteğe bağlı zamanlı otomatik sürüş görevi
 ├── circuit.png                    # Devre bağlantı şeması
 └── README.md
 ```
@@ -54,7 +55,7 @@ Arduino yazılımı iki formatı aynı anda destekler:
 
 ## Çalıştırma (Önce Gazebo Simülasyon, Sonra Gerçek Robot)
 
-### Aşama 1: Gazebo Harmonic Simülasyonunda Otomatik Sürüş
+### Aşama 1: Gazebo Harmonic Simülasyonunda WASD ile Sürüş
 ```bash
 # Terminal 1: Gazebo
 gz sim -r diff_drive.sdf
@@ -63,13 +64,13 @@ gz sim -r diff_drive.sdf
 source /opt/ros/jazzy/setup.bash
 ros2 run ros_gz_bridge parameter_bridge "/model/vehicle_blue/cmd_vel@geometry_msgs/msg/Twist]gz.msgs.Twist" --ros-args -r /model/vehicle_blue/cmd_vel:=/cmd_vel
 
-# Terminal 3: Klavyesiz Hazır Sürüş Rotasını Başlat (10 sn düz, 10 sn sağ, 10 sn düz, 10 sn sol...)
+# Terminal 3: WASD Klavye Kontrolü
 cd ~/mini_motor_control
 source /opt/ros/jazzy/setup.bash
-python3 ros2/auto_drive_sequence.py
+python3 ros2/wasd_teleop.py
 ```
 
-### Aşama 2: Gerçek Fiziksel Robotta Otomatik Sürüş
+### Aşama 2: Gerçek Fiziksel Robotta WASD ile Sürüş
 1. `mini_motor_control.ino` dosyasını **Arduino IDE** ile Arduino UNO kartına bir kez yükleyin (**Upload**) ve Arduino IDE'yi kapatın.
 2. İki terminal açarak çalıştırın:
 
@@ -79,10 +80,10 @@ cd ~/mini_motor_control
 source /opt/ros/jazzy/setup.bash
 python3 ros2/cmd_vel_serial_bridge.py
 
-# Terminal 2: Klavyesiz Hazır Sürüş Rotasını Başlat
+# Terminal 2: WASD Klavye Kontrolü (W: İleri, S: Geri, A: Sol, D: Sağ, X/Boşluk: Dur)
 cd ~/mini_motor_control
 source /opt/ros/jazzy/setup.bash
-python3 ros2/auto_drive_sequence.py
+python3 ros2/wasd_teleop.py
 ```
 
-*(Dar alanda veya kısa USB kabloyla test ederken süreleri kısaltmak isterseniz `--ros-args -p time_scale:=0.3` parametresini ekleyebilir veya `ros2/auto_drive_sequence.py` içindeki `GOREV_ADIMLARI` listesini düzenleyebilirsiniz. Manuel klavye kontrolü isterseniz `ros2 run teleop_twist_keyboard teleop_twist_keyboard` komutunu kullanabilirsiniz.)*
+*(İsteğe bağlı: Klavyesiz otomatik rota için `python3 ros2/auto_drive_sequence.py`, standart ROS 2 klavye aracı için `ros2 run teleop_twist_keyboard teleop_twist_keyboard` kullanabilirsiniz.)*
