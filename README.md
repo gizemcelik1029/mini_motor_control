@@ -1,48 +1,56 @@
-# Mini Motor Control (Arduino UNO + L298N + ROS 2 Jazzy)
+# Mini Motor Control (Arduino UNO + Tek L298N + ROS 2 Jazzy)
 
-TEKNOFEST Otonom Forklift / AGV hazırlık çalışmaları kapsamında **Ubuntu 24.04**, **ROS 2 Jazzy Jalisco**, **Arduino UNO** ve **tek L298N motor sürücü** (12V → 8V voltaj düşürücü ile) kullanılarak geliştirilmiş diferansiyel sürüş (differential drive) DC motor kontrol uygulamasıdır.
+TEKNOFEST Otonom Forklift / AGV hazırlık çalışmaları kapsamında **Ubuntu 24.04**, **ROS 2 Jazzy Jalisco**, **Arduino UNO**, **tek L298N motor sürücü** ve **LM2596 voltaj düşürücü (12V → 8V)** kullanılarak geliştirilmiş diferansiyel sürüş (differential drive) DC motor kontrol uygulamasıdır.
 
 Proje; **klavyeden `W, A, S, D` ile ROS 2 `/cmd_vel` kontrolünü (`wasd_teleop.py`)**, **USB seri port üzerinden orantısal PWM sürüşünü (`cmd_vel_serial_bridge.py`)**, **manuel seri monitör testini (`w, a, s, d, x`)** ve **iletişim kopma korumasını (watchdog auto-stop)** destekler.
+
+## Kurulu Robot
+
+![Kurulu Robot](robot.jpg)
 
 ## Proje Yapısı
 
 ```text
 mini_motor_control/
-├── mini_motor_control.ino         # Arduino UNO motor sürücü yazılımı (ROS 2 + Manuel destekli)
+├── mini_motor_control.ino         # Arduino UNO motor sürücü yazılımı (Tek L298N + ROS 2 + Manuel)
 ├── ros2/
 │   ├── cmd_vel_serial_bridge.py   # ROS 2 Jazzy (/cmd_vel -> USB Serial) köprü düğümü
 │   ├── wasd_teleop.py             # W, A, S, D klavye kontrol düğümü (/cmd_vel)
 │   └── auto_drive_sequence.py     # İsteğe bağlı zamanlı otomatik sürüş görevi
-├── circuit.png                    # İlk Cirkit Designer prototip şeması (referans)
+├── robot.jpg                      # Kurulu fiziksel robot fotoğrafı (1x L298N + LM2596 + 12V akü)
+├── circuit.png                    # İlk Cirkit Designer simülasyon prototipi (referans)
 └── README.md
 ```
 
-## Gerçek Donanım Bağlantısı (Tek L298N + 12V→8V Besleme)
+## Gerçek Donanım Bağlantısı (Tek L298N + 12V Akü → LM2596 8V)
 
 ### Kontrol Pinleri (L298N Ön Sıra İğneleri, Soldan Sağa)
 
-| L298N Pini | Arduino UNO Pini | Açıklama |
-| :---: | :---: | :--- |
-| **`ENA`** | **Pin 6 (PWM)** | Motor A (Sol) hız kontrolü *(siyah jumper kapağı çıkarılır)* |
-| **`IN1`** | **Pin 4** | Motor A (Sol) yön pini 1 |
-| **`IN2`** | **Pin 3** | Motor A (Sol) yön pini 2 |
-| **`IN3`** | **Pin 8** | Motor B (Sağ) yön pini 1 |
-| **`IN4`** | **Pin 7** | Motor B (Sağ) yön pini 2 |
-| **`ENB`** | **Pin 5 (PWM)** | Motor B (Sağ) hız kontrolü *(siyah jumper kapağı çıkarılır)* |
+| L298N Pini | Koddaki İsim | Arduino UNO Pini | Açıklama |
+| :---: | :---: | :---: | :--- |
+| **`ENA`** | `ENA_L` | **Pin 6 (PWM)** | Motor A (Sol) hız kontrolü *(siyah jumper çıkarılır)* |
+| **`IN1`** | `IN1_L` | **Pin 3** | Motor A (Sol) yön pini 1 *(yön düzeltmesi için 3↔4 yer değiştirildi)* |
+| **`IN2`** | `IN2_L` | **Pin 4** | Motor A (Sol) yön pini 2 |
+| **`IN3`** | `IN3_R` | **Pin 8** | Motor B (Sağ) yön pini 1 |
+| **`IN4`** | `IN4_R` | **Pin 7** | Motor B (Sağ) yön pini 2 |
+| **`ENB`** | `ENB_R` | **Pin 5 (PWM)** | Motor B (Sağ) hız kontrolü *(siyah jumper çıkarılır)* |
+
+> **Neden `IN1_L = 3, IN2_L = 4`?** Şasiye sırt sırta monte edilen iki sarı TT DC motor aynı kutup sırasıyla lehimlendiği için ileri komutunda biri ters yöne döner; yazılımda sol motorun `IN1` / `IN2` pinlerini yer değiştirmek kablo sökmeden her iki tekeri aynı yöne döndürür.
 
 ### Güç, Motorlar ve Jumper Ayarları
 
-| Terminal / Jumper | Bağlantı |
+| Terminal / Modül | Bağlantı |
 | :--- | :--- |
-| **`+12V` vidası** | 12V → **8V voltaj düşürücü (buck converter) `OUT+`** *(~2V sürücü kaybı sonrası sarı motorlara ideal ~6V ulaşır)* |
-| **`GND` vidası** | Voltaj düşürücü **`OUT-`** **ve Arduino UNO `GND`** (ortak toprak) |
-| **`+5V` vidası** | **Boş** *(Arduino bilgisayardan USB ile beslenir)* |
-| **`MotorA` (`OUT1–OUT2`)** | Sol motorun iki kablosu |
-| **`MotorB` (`OUT3–OUT4`)** | Sağ motorun iki kablosu |
+| **12V 1.3Ah Akü** | **LM2596 voltaj düşürücü** `IN+` / `IN-` girişine bağlı |
+| **`+12V` vidası (L298N)** | **LM2596 `OUT+` (8V)** çıkışı *(~2V sürücü kaybı sonrası sarı motorlara ideal ~6V ulaşır)* |
+| **`GND` vidası (L298N)** | **LM2596 `OUT-`** **ve Arduino UNO `GND`** (ortak toprak) |
+| **`+5V` vidası (L298N)** | **Boş** *(Arduino bilgisayardan USB ile beslenir)* |
+| **`MotorA` (`OUT1–OUT2`)** | Sol sarı TT motorun iki kablosu |
+| **`MotorB` (`OUT3–OUT4`)** | Sağ sarı TT motorun iki kablosu |
 | **`5V Regülatör Jumper`** | **Takılı kalır** *(giriş gerilimi 8V ≤ 12V olduğu için çıkarılmaz)* |
 | **`ENA` / `ENB` Jumper** | **Çıkarılır** *(Arduino PWM pinleri `6` ve `5` ön sıradaki iğnelere bağlanır)* |
 
-> **Not:** Aşağıdaki `circuit.png` görseli, fiziksel robot gelmeden önce **Cirkit Designer** üzerinde hazırlanan ilk simülasyon şemasıdır; gerçek robottaki güncel bağlantı yukarıdaki **tek L298N + 8V** tablosuna göredir.
+> **Not:** Aşağıdaki `circuit.png` görseli, fiziksel robot gelmeden önce **Cirkit Designer** üzerinde hazırlanan ilk simülasyon prototipidir; gerçek robottaki güncel bağlantı yukarıdaki **tek L298N + LM2596 (8V)** kurulumuna göredir.
 
 ![İlk Simülasyon Devre Şeması](circuit.png)
 
@@ -91,6 +99,6 @@ python3 ros2/wasd_teleop.py
 
 ### Hızlı Notlar / Sorun Giderme
 * **Port adı farklıysa:** `ls /dev/ttyUSB* /dev/ttyACM*` ile kontrol edip `sudo chmod 666` komutunu o porta uygulayın (`cmd_vel_serial_bridge.py` portu otomatik bulur).
-* **Tekerlek ters dönüyorsa:** Kablo sökmeden `mini_motor_control.ino` içinde o motorun `IN1` ve `IN2` pin numaralarını yer değiştirip tekrar `Upload (→)` yapın.
+* **Tekerlek ters dönüyorsa:** Kablo sökmeden `mini_motor_control.ino` içinde o motorun `IN1` ve `IN2` (veya `IN3` ve `IN4`) pin numaralarını yer değiştirip tekrar `Upload (→)` yapın.
 * **İsteğe bağlı araçlar:** Klavyesiz zamanlı sürüş için `python3 ros2/auto_drive_sequence.py`, standart ROS 2 aracı için `ros2 run teleop_twist_keyboard teleop_twist_keyboard` kullanılabilir.
 * **Gazebo testi (isteğe bağlı):** `gz sim -r diff_drive.sdf` ve `ros_gz_bridge` ile aynı `/cmd_vel` üzerinden `wasd_teleop.py` simülasyonda da çalışır.

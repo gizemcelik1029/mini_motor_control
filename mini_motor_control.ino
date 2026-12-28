@@ -1,16 +1,21 @@
-// TEKNOFEST Otonom Forklift - Alt Katman Motor Kontrol (ROS 2 Jazzy Uyumlu)
-// Sol motor (Sarı: 6, Yeşil: 4, Bordo: 3)
-const int ENA_L = 6, IN1_L = 4, IN2_L = 3;
-// Sağ motor (Lacivert: 5, Mor: 8, Mavi: 7)
-const int ENA_R = 5, IN1_R = 8, IN2_R = 7;
+#include <Arduino.h>
+
+// TEKNOFEST Otonom Forklift - Tek L298N Motor Sürücü Kontrol (ROS 2 Jazzy Uyumlu)
+// Donanım: Arduino UNO + 1x L298N + LM2596 (12V -> 8V) + 2x Sarı TT DC Motor
+//
+// L298N Ön Sıra Pinleri (Soldan Sağa): ENA | IN1 | IN2 | IN3 | IN4 | ENB
+// MotorA (Sol Motor - OUT1/OUT2): ENA=6 (PWM), IN1=3, IN2=4 (yön için 3 ve 4 yer değiştirdi)
+const int ENA_L = 6, IN1_L = 3, IN2_L = 4;
+// MotorB (Sağ Motor - OUT3/OUT4): ENB=5 (PWM), IN3=8, IN4=7
+const int ENB_R = 5, IN3_R = 8, IN4_R = 7;
 
 // Güvenlik (Watchdog) zamanlayıcıları
 unsigned long sonKomutZamani = 0;
 unsigned long aktifGuvenlikSuresi = 0;
 bool motorAktif = false;
 
-const unsigned long ROS_WATCHDOG_MS = 600;     // ROS 2 akışı kesilirse 0.6 sn içinde dur
-const unsigned long MANUEL_WATCHDOG_MS = 5000; // Manuel testte 5 sn komut gelmezse dur
+const unsigned long ROS_WATCHDOG_MS = 600;      // ROS 2 akışı kesilirse 0.6 sn içinde dur
+const unsigned long MANUEL_WATCHDOG_MS = 5000;  // Manuel testte 5 sn komut gelmezse dur
 
 char tampon[32];
 uint8_t tamponIndeks = 0;
@@ -24,7 +29,7 @@ void motor(int en, int in1, int in2, int hiz) { // hiz: -255..255
 
 void sur(int sol, int sag) {
   motor(ENA_L, IN1_L, IN2_L, sol);
-  motor(ENA_R, IN1_R, IN2_R, sag);
+  motor(ENB_R, IN3_R, IN4_R, sag);
   motorAktif = (sol != 0 || sag != 0);
 }
 
@@ -69,7 +74,7 @@ void paketIsle(char* satir) {
 }
 
 void setup() {
-  int pinler[] = {ENA_L, IN1_L, IN2_L, ENA_R, IN1_R, IN2_R};
+  int pinler[] = {ENA_L, IN1_L, IN2_L, ENB_R, IN3_R, IN4_R};
   for (int p : pinler) pinMode(p, OUTPUT);
   sur(0, 0);
 
