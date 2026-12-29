@@ -11,11 +11,12 @@
 //   IN4 (Kırmızı)    -> D7
 //   ENB (Sarı)       -> D5 (PWM)
 //
-// Enkoder Pinleri (D2 ve D12):
-//   Sol enkoder -> D2  (donanım kesmesi INT0)
-//   Sağ enkoder -> D12 (pin değişim kesmesi PCINT4)
+// Enkoder Pinleri (3 pinli optik yarık sensör: VCC, OUT, GND):
+//   VCC -> Arduino 5V
+//   GND -> Arduino GND
+//   Sol enkoder OUT -> D2  (donanım kesmesi INT0)
+//   Sağ enkoder OUT -> D12 (pin değişim kesmesi PCINT4)
 //   (Ters bağladıysanız aşağıdaki iki sayıyı yer değiştirin!)
-//   LM393 VCC -> 5V, GND -> GND, D0 -> D2 / D12
 
 const int ENA_L = 6, IN1_L = 4, IN2_L = 3; // Sol motor
 const int ENB_R = 5, IN3_R = 8, IN4_R = 7; // Sağ motor
@@ -122,10 +123,12 @@ void duzGitEnkoder(int yon, unsigned long sureMs) {
     mevcutSag = yon * sagPwm;
     sur(mevcutSol, mevcutSag);
 
-    // USB bağlıyken Seri Monitör'de (115200) tik sayılarını kontrol edebilirsiniz
+    // USB bağlıyken Seri Monitör'de (115200) tik sayılarını ve ham D2/D12 durumunu kontrol edebilirsiniz
     Serial.print("Sol:"); Serial.print(s);
     Serial.print(" Sag:"); Serial.print(g);
-    Serial.print(" Duzeltme:"); Serial.println(duzeltme);
+    Serial.print(" (D2:"); Serial.print(digitalRead(ENC_SOL_PIN));
+    Serial.print(" D12:"); Serial.print(digitalRead(ENC_SAG_PIN));
+    Serial.print(") Duzeltme:"); Serial.println(duzeltme);
 
     delay(50);
   }
