@@ -22,12 +22,13 @@ const bool SAG_TERS = false;
 // Arkadaşların çalışan değerleri: hız 150, ileri 4000 ms.
 // 4x1.5V (6V) pilde daha yumuşak ve dengeli çalışır.
 const int HIZ = 150;
-const int IC_TEKER = 80;                  // Yumuşak kavisli dönüşte iç teker hızı (takılırsa 100 yap)
+const int IC_TEKER = 105;                 // Yumuşak kavisli dönüşte iç teker hızı (sağ motor 80'de zorlandığı için artırıldı)
 const unsigned long DONUS_SURESI = 1500;  // ~90° yumuşak kavisli dönüş süresi (azsa 1700, fazlaysa 1300)
 
 // Teker düzeltmesi (trim): düz giderken hafif kayma varsa ayarla.
-//   0 -> hafif sağa, -2 -> sağa, -5 -> hafif sola kaydığı için -3 ile başla.
-const int SOL_AYAR = -3;
+//   -3 ile hafif sola kaydığı için -2 yaptık.
+//   Hâlâ sola kayarsa -> 0 yap.  Sağa kayarsa -> -4, -6, -10 diye küçült.
+const int SOL_AYAR = -2;
 const int SAG_AYAR = 0;
 
 int mevcutSol = 0;
