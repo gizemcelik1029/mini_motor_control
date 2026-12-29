@@ -23,6 +23,19 @@ const bool SAG_TERS = false;
 const int HIZ_ILERI = 180;
 const int HIZ_DONUS = 180;
 
+// Teker düzeltmesi (trim): düz giderken hafif kayma varsa ayarla.
+//   SAĞA kayıyorsa -> SOL_AYAR = -5 (yetmezse -10)
+//   SOLA kayıyorsa -> SAG_AYAR = -5 (yetmezse -10)
+const int SOL_AYAR = 0;
+const int SAG_AYAR = 0;
+
+// Ayarı hızın yönüne göre uygular (ileri/geri iki yönde de çalışır)
+int ayarla(int hiz, int ayar) {
+  if (hiz > 0) return hiz + ayar;
+  if (hiz < 0) return hiz - ayar;
+  return 0;
+}
+
 void motor(int en, int in1, int in2, int hiz, bool ters) {
   if (ters) hiz = -hiz;
   hiz = constrain(hiz, -255, 255);
@@ -32,8 +45,8 @@ void motor(int en, int in1, int in2, int hiz, bool ters) {
 }
 
 void sur(int sol, int sag) {
-  motor(ENA_L, IN1_L, IN2_L, sol, SOL_TERS);
-  motor(ENB_R, IN3_R, IN4_R, sag, SAG_TERS);
+  motor(ENA_L, IN1_L, IN2_L, ayarla(sol, SOL_AYAR), SOL_TERS);
+  motor(ENB_R, IN3_R, IN4_R, ayarla(sag, SAG_AYAR), SAG_TERS);
 }
 
 // Kademeli (soft-start) kalkış: iki motor aynı anda tam gaz çekince
