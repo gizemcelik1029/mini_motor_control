@@ -19,10 +19,11 @@ const int ENB_R = 5, IN3_R = 8, IN4_R = 7; // Sağ motor (MotorB / OUT3-OUT4)
 const bool SOL_TERS = false;
 const bool SAG_TERS = false;
 
-// 4x1.5V (6V) pille voltaj çökmesini (Arduino reset) önlemek için dengeli hız (180)
-const int HIZ = 180;
-const int IC_TEKER = 90;                  // Yumuşak kavisli dönüşte iç teker hızı (takılırsa 110 yap)
-const unsigned long DONUS_SURESI = 1400;  // ~90° yumuşak dönüş süresi (azsa 1600, fazlaysa 1200)
+// Arkadaşların çalışan değerleri: hız 150, ileri 4000 ms.
+// 4x1.5V (6V) pilde daha yumuşak ve dengeli çalışır.
+const int HIZ = 150;
+const int IC_TEKER = 80;                  // Yumuşak kavisli dönüşte iç teker hızı (takılırsa 100 yap)
+const unsigned long DONUS_SURESI = 1500;  // ~90° yumuşak kavisli dönüş süresi (azsa 1700, fazlaysa 1300)
 
 // Teker düzeltmesi (trim): düz giderken hafif kayma varsa ayarla.
 //   0 -> hafif sağa, -2 -> sağa, -5 -> hafif sola kaydığı için -3 ile başla.
@@ -90,9 +91,9 @@ void setup() {
 
   // --- HAZIR HAREKET ROTASI (1 KEZ ÇALIŞIR VE DURUR) ---
 
-  // 1. Düz ileri
+  // 1. Düz ileri (~2 metre, arkadaşların değeri: 4000 ms)
   rampa(HIZ, HIZ);
-  delay(2500);
+  delay(4000);
   dur(500);
 
   // 2. Sağa yumuşak yay çiz (yerinde dönmez)
@@ -102,7 +103,7 @@ void setup() {
 
   // 3. Düz ileri
   rampa(HIZ, HIZ);
-  delay(2000);
+  delay(2500);
   dur(500);
 
   // 4. Sola yumuşak yay çiz
