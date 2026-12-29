@@ -1,12 +1,14 @@
 #include <Arduino.h>
 
 // TEKNOFEST Otonom Forklift - Tek L298N Motor Sürücü Kontrol (ROS 2 Jazzy Uyumlu)
-// Donanım: Arduino UNO + 1x L298N + LM2596 (12V -> 8V) + 2x Sarı TT DC Motor
+// Donanım: Arduino UNO + 1x L298N + 4x1.5V (6V) AA Pil (veya LM2596 8V) + 2x Sarı TT DC Motor
 //
-// L298N Ön Sıra Pinleri (Soldan Sağa): ENA | IN1 | IN2 | IN3 | IN4 | ENB
-// MotorA (Sol Motor - OUT1/OUT2): ENA=6 (PWM), IN1=3, IN2=4 (yön için 3 ve 4 yer değiştirdi)
-const int ENA_L = 6, IN1_L = 3, IN2_L = 4;
-// MotorB (Sağ Motor - OUT3/OUT4): ENB=5 (PWM), IN3=8, IN4=7
+// L298N Ön Sıra Pinleri & Kablo Renkleri (Soldan Sağa):
+//   ENA (Yeşil): D6 | IN1 (Beyaz): D4 | IN2 (Mor): D3
+//   IN3 (Kahverengi): D8 | IN4 (Kırmızı): D7 | ENB (Sarı): D5
+// MotorA (Sol Motor - OUT1/OUT2):
+const int ENA_L = 6, IN1_L = 4, IN2_L = 3;
+// MotorB (Sağ Motor - OUT3/OUT4):
 const int ENB_R = 5, IN3_R = 8, IN4_R = 7;
 
 // Güvenlik (Watchdog) zamanlayıcıları
