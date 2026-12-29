@@ -20,14 +20,17 @@ const bool SOL_TERS = false;
 const bool SAG_TERS = false;
 
 // 4x1.5V (6V) pille voltaj çökmesini (Arduino reset) önlemek için dengeli hız (180)
-const int HIZ_ILERI = 180;
-const int HIZ_DONUS = 180;
+const int HIZ = 180;
+const int IC_TEKER = 90;                  // Yumuşak kavisli dönüşte iç teker hızı (takılırsa 110 yap)
+const unsigned long DONUS_SURESI = 1400;  // ~90° yumuşak dönüş süresi (azsa 1600, fazlaysa 1200)
 
 // Teker düzeltmesi (trim): düz giderken hafif kayma varsa ayarla.
-//   SAĞA kayıyorsa -> SOL_AYAR = -5 (yetmezse -10)
-//   SOLA kayıyorsa -> SAG_AYAR = -5 (yetmezse -10)
-const int SOL_AYAR = 0;
+//   0 -> hafif sağa, -2 -> sağa, -5 -> hafif sola kaydığı için -3 ile başla.
+const int SOL_AYAR = -3;
 const int SAG_AYAR = 0;
+
+int mevcutSol = 0;
+int mevcutSag = 0;
 
 // Ayarı hızın yönüne göre uygular (ileri/geri iki yönde de çalışır)
 int ayarla(int hiz, int ayar) {
@@ -49,18 +52,23 @@ void sur(int sol, int sag) {
   motor(ENB_R, IN3_R, IN4_R, ayarla(sag, SAG_AYAR), SAG_TERS);
 }
 
-// Kademeli (soft-start) kalkış: iki motor aynı anda tam gaz çekince
-// pil voltajının çöküp Arduino'yu resetlemesini önler.
-void yumusakSur(int hedefSol, int hedefSag) {
-  for (int i = 4; i <= 10; i++) {
-    sur((hedefSol * i) / 10, (hedefSag * i) / 10);
-    delay(40);
+// Kademeli hızlanma ve yavaşlama (rampa):
+// Ani kalkış/duruşları ve 6V pilde voltaj çökmesini önler.
+void rampa(int hedefSol, int hedefSag) {
+  const int adim = 10;
+  int basSol = mevcutSol;
+  int basSag = mevcutSag;
+  for (int i = 1; i <= adim; i++) {
+    mevcutSol = basSol + (hedefSol - basSol) * i / adim;
+    mevcutSag = basSag + (hedefSag - basSag) * i / adim;
+    sur(mevcutSol, mevcutSag);
+    delay(30);
   }
 }
 
-void dur(unsigned long sureMs) {
-  sur(0, 0);
-  delay(sureMs);
+void dur(unsigned long bekleMs) {
+  rampa(0, 0);
+  delay(bekleMs);
 }
 
 void geriSayim(int saniye) {
@@ -83,31 +91,31 @@ void setup() {
   // --- HAZIR HAREKET ROTASI (1 KEZ ÇALIŞIR VE DURUR) ---
 
   // 1. Düz ileri
-  yumusakSur(HIZ_ILERI, HIZ_ILERI);
+  rampa(HIZ, HIZ);
   delay(2500);
-  dur(800);
+  dur(500);
 
-  // 2. Sağa dön
-  yumusakSur(HIZ_DONUS, -HIZ_DONUS);
-  delay(900);
-  dur(800);
+  // 2. Sağa yumuşak yay çiz (yerinde dönmez)
+  rampa(HIZ, IC_TEKER);
+  delay(DONUS_SURESI);
+  dur(500);
 
   // 3. Düz ileri
-  yumusakSur(HIZ_ILERI, HIZ_ILERI);
+  rampa(HIZ, HIZ);
   delay(2000);
-  dur(800);
+  dur(500);
 
-  // 4. Sola dön
-  yumusakSur(-HIZ_DONUS, HIZ_DONUS);
-  delay(900);
-  dur(800);
+  // 4. Sola yumuşak yay çiz
+  rampa(IC_TEKER, HIZ);
+  delay(DONUS_SURESI);
+  dur(500);
 
   // 5. Düz geri
-  yumusakSur(-HIZ_ILERI, -HIZ_ILERI);
+  rampa(-HIZ, -HIZ);
   delay(2000);
 
-  // Görev bitti -> tamamen dur (tekrar çalıştırmak için Arduino RESET tuşuna basın)
-  sur(0, 0);
+  // Görev bitti -> yumuşakça dur (tekrar çalıştırmak için Arduino RESET tuşuna basın)
+  dur(0);
 }
 
 void loop() {
