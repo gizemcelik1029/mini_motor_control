@@ -1,6 +1,6 @@
 #include <Arduino.h>
 
-// TEKNOFEST Hazırlık - Enkoderli Hazır Rota Kodu (Düz + Dönüş Enkoder Kontrollü)
+// TEKNOFEST Hazırlık - Enkoderli Hazır Rota Kodu (Tek Teker Pivot 90° Dönüşlü)
 // Donanım: Arduino UNO + Tek L298N + 4x1.5V (6V) AA Pil + 2x Sarı TT Motor + 2x 3-pin Optik Enkoder
 //
 // Motor Pin Tablosu (L298N -> Arduino UNO):
@@ -33,13 +33,16 @@ const bool SAG_TERS = false;
 
 // Hız ve temel denge ayarları
 const int HIZ = 150;
-const int SOL_AYAR = -8;                  // -4'te de hafif sağa kaydığı için -8
+const int SOL_AYAR = -8;                  // Düz gidişte sağa kaymayı dengeler
 
-// Enkoderli dönüş ayarları (süre yerine tik sayarak ~90° döner)
-// 140 hızı 6V pilde zayıf kaldığı için doğrulanmış L kodundaki 180 hızına çıkarıldı.
-const int DONUS_HIZ = 180;                // Yerde dönebilecek güçte yumuşak rampalı dönüş hızı
-const int DONUS_TIK = 16;                 // Az dönerse 20 yap, fazla dönerse 12 yap
-const unsigned long MAX_DONUS_MS = 3500;  // Güvenlik zaman aşımı (takılırsa sonsuza dek dönmesin)
+// Tek teker pivot 90° dönüş ayarları:
+//   Sağa dönüş -> Sağ teker 0 (tam durur), sol teker döner (sol enkoder sayılır)
+//   Sola dönüş -> Sol teker 0 (tam durur), sağ teker döner (sağ enkoder sayılır)
+// Hesap: Tekerlek çapı ~6.4 cm (20 delik -> 1 tik ~1 cm).
+//   İki teker arası mesafe ~13.5 cm ise: (pi/2) * 13.5 ≈ 21.2 cm -> ~21 tik!
+const int DONUS_HIZ = 170;                // Dönen (dış) tekerin hızı
+const int DONUS_TIK = 21;                 // 90°'den azsa artır (23-25), fazlaysa azalt (18-19)
+const unsigned long MAX_DONUS_MS = 4000;  // Güvenlik zaman aşımı (takılırsa sonsuza dek dönmesin)
 
 // Enkoder düz gidiş hız eşitleme ayarları (her 100 ms pencerede)
 const int KP = 1;                         // Yumuşak düzeltme
@@ -147,41 +150,50 @@ void duzGitEnkoder(int yon, unsigned long sureMs) {
   }
 }
 
-// Enkoder tik sayarak yumuşak yerinde dönüş (yon: +1 = sağa, -1 = sola)
-void donEnkoder(int yon, int hedefTik) {
-  bool solDurum = (digitalRead(ENC_SOL) == HIGH);
-  bool sagDurum = (digitalRead(ENC_SAG) == HIGH);
-  int solSayac = 0, sagSayac = 0;
-  unsigned long solTik = 0, sagTik = 0;
+// Tek teker durur, diğer teker enkoder tik sayarak ~90° döner
+// yon: +1 = sağa (sağ teker durur, sol teker döner)
+//      -1 = sola (sol teker durur, sağ teker döner)
+void donPivotEnkoder(int yon, int hedefTik) {
+  int disEncPin = (yon > 0) ? ENC_SOL : ENC_SAG;
+  bool disDurum = (digitalRead(disEncPin) == HIGH);
+  int disSayac = 0;
+  unsigned long disTik = 0;
 
-  // Yavaş rampa ile kalkış (sağa: sol +, sağ - | sola: sol -, sağ +)
-  rampa(yon * DONUS_HIZ, -yon * DONUS_HIZ);
+  int hedefSol = (yon > 0) ? DONUS_HIZ : 0;
+  int hedefSag = (yon > 0) ? 0 : DONUS_HIZ;
 
   unsigned long bas = millis();
   unsigned long sonYaz = millis();
 
+  // Yumuşak kalkış sırasında da tik sayıyoruz (açı kaçmasın)
   while (millis() - bas < MAX_DONUS_MS) {
-    if (kararliTik(ENC_SOL, solDurum, solSayac)) solTik++;
-    if (kararliTik(ENC_SAG, sagDurum, sagSayac)) sagTik++;
+    unsigned long gecen = millis() - bas;
+    int anlikSol = (gecen < 200) ? (int)((long)hedefSol * gecen / 200) : hedefSol;
+    int anlikSag = (gecen < 200) ? (int)((long)hedefSag * gecen / 200) : hedefSag;
 
-    unsigned long ortTik = (solTik + sagTik) / 2;
+    mevcutSol = anlikSol;
+    mevcutSag = anlikSag;
+    sur(mevcutSol, mevcutSag);
+
+    if (kararliTik(disEncPin, disDurum, disSayac)) {
+      disTik++;
+    }
 
     if (millis() - sonYaz >= 100) {
       sonYaz = millis();
-      Serial.print("DONUS -> Sol:"); Serial.print(solTik);
-      Serial.print(" Sag:"); Serial.print(sagTik);
-      Serial.print(" Ort:"); Serial.println(ortTik);
+      Serial.print(yon > 0 ? "SAG DONUS -> DisTik:" : "SOL DONUS -> DisTik:");
+      Serial.println(disTik);
     }
 
-    if (ortTik >= (unsigned long)hedefTik) {
+    if (disTik >= (unsigned long)hedefTik) {
       break;
     }
 
     delay(1);
   }
 
-  Serial.print("DONUS BITTI -> Sol:"); Serial.print(solTik);
-  Serial.print(" Sag:"); Serial.println(sagTik);
+  Serial.print(yon > 0 ? "SAG BITTI -> Tik:" : "SOL BITTI -> Tik:");
+  Serial.println(disTik);
 }
 
 void geriSayim(int saniye) {
@@ -212,16 +224,16 @@ void setup() {
   duzGitEnkoder(1, 4000);
   dur(500);
 
-  // 2. Sağa enkoderle ~90° yumuşak dönüş
-  donEnkoder(1, DONUS_TIK);
+  // 2. Sağa 90° pivot dönüş (sağ teker TAM DURUR, sol teker döner)
+  donPivotEnkoder(1, DONUS_TIK);
   dur(500);
 
   // 3. Enkoderle düz ileri (~2.5 sn)
   duzGitEnkoder(1, 2500);
   dur(500);
 
-  // 4. Sola enkoderle ~90° yumuşak dönüş
-  donEnkoder(-1, DONUS_TIK);
+  // 4. Sola 90° pivot dönüş (sol teker TAM DURUR, sağ teker döner)
+  donPivotEnkoder(-1, DONUS_TIK);
   dur(500);
 
   // 5. Enkoderle düz geri (~2 sn)
