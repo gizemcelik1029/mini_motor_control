@@ -33,20 +33,18 @@ const bool SAG_TERS = false;
 
 // Hız ve temel denge ayarları
 const int HIZ = 150;
-const int SOL_AYAR = -8;                  // Düz gidişte sağa kaymayı dengeler
+const int SOL_AYAR = -2;                  // Doğrulanmış denge ayarı (-8'de Duz:-9 sol tekeri geri hızlandırdı)
 
 // İki teker zıt yönlü (yerinde) enkoderli 90° dönüş ayarları:
-//   Sağa dönüş -> Sol +DONUS_HIZ, sağ -DONUS_HIZ (ortalama tik sayılır)
-//   Sola dönüş -> Sol -DONUS_HIZ, sağ +DONUS_HIZ (ortalama tik sayılır)
-// Hesap: Tekerlek çapı ~6.4 cm (20 delik -> 1 tik ~1 cm).
-//   İki teker zıt yöne döndüğünde her teker ~10.6 cm gider -> ~11 tik!
+//   Ekran görüntüsünde ileri dönen teker 5 tik, geri dönen 17 tik (Ort:11, ~0.35 sn) sürdü.
+//   Gerçek ~90° dönüş için DONUS_TIK değerini 22'ye çıkardık.
 const int DONUS_HIZ = 180;                // 6V pilde rahat dönen hız (rampa ile yumuşak kalkar)
-const int DONUS_TIK = 11;                 // 90°'den azsa artır (13-15), fazlaysa azalt (8-9)
+const int DONUS_TIK = 22;                 // 90°'den azsa 26 yap, fazlaysa 18 yap
 const unsigned long MAX_DONUS_MS = 3500;  // Güvenlik zaman aşımı (takılırsa sonsuza dek dönmesin)
 
 // Enkoder düz gidiş hız eşitleme ayarları (her 100 ms pencerede)
 const int KP = 1;                         // Yumuşak düzeltme
-const int MAX_DUZELTME = 15;              // Sadece izlemek için 0 yapabilirsin
+const int MAX_DUZELTME = 6;               // Aşırı düzeltmeyi önler (izlemek için 0 yapabilirsin)
 const unsigned long ORNEK_MS = 100;       // 100 ms anlık hız penceresi (hata birikmez)
 const int KARARLI_ADET = 3;               // 3 ms boyunca aynı seviyedeyse gerçek tik say
 
