@@ -1,6 +1,6 @@
 #include <Arduino.h>
 
-// TEKNOFEST Hazırlık - Enkoderli Hazır Rota Kodu (Parazit Filtreli Polling Sürümü)
+// TEKNOFEST Hazırlık - Enkoderli Hazır Rota Kodu (Düz + Dönüş Enkoder Kontrollü)
 // Donanım: Arduino UNO + Tek L298N + 4x1.5V (6V) AA Pil + 2x Sarı TT Motor + 2x 3-pin Optik Enkoder
 //
 // Motor Pin Tablosu (L298N -> Arduino UNO):
@@ -31,14 +31,17 @@ const int ENC_SAG = 12;  // Sağ enkoder OUT -> D12
 const bool SOL_TERS = false;
 const bool SAG_TERS = false;
 
-// Hız, trim ve yumuşak dönüş ayarları
+// Hız ve temel denge ayarları
 const int HIZ = 150;
-const int SOL_AYAR = -4;                  // Hafif sağa kaymayı düzeltmek için -2 -> -4
-const int DONUS_HIZ = 165;                // Dönüşte dış teker hızı
-const int IC_TEKER = 0;                   // 0 = iç teker durur (yumuşak pivot dönüş; kavis istersen 50 yap)
-const unsigned long DONUS_SURESI = 1100;  // ~90° dönüş süresi (azsa 1300, fazlaysa 900)
+const int SOL_AYAR = -4;                  // Düz gidişte hafif sağa kaymayı dengeler
 
-// Enkoder hız eşitleme ayarları (her 100 ms pencerede)
+// Enkoderli dönüş ayarları (süre yerine tik sayarak ~90° döner)
+// Tahmin: ~6.4 cm teker, 20 delik -> 1 tik ~1 cm. Yerinde 90° dönüş için ~10-14 tik.
+const int DONUS_HIZ = 140;                // Yavaş ve yumuşak yerinde dönüş hızı
+const int DONUS_TIK = 12;                 // Az dönerse 15 yap, fazla dönerse 9 yap
+const unsigned long MAX_DONUS_MS = 3500;  // Güvenlik zaman aşımı (takılırsa sonsuza dek dönmesin)
+
+// Enkoder düz gidiş hız eşitleme ayarları (her 100 ms pencerede)
 const int KP = 1;                         // Yumuşak düzeltme
 const int MAX_DUZELTME = 10;              // Sadece izlemek için 0 yapabilirsin
 const unsigned long ORNEK_MS = 100;       // 100 ms anlık hız penceresi (hata birikmez)
@@ -79,7 +82,23 @@ void dur(unsigned long bekleMs) {
   delay(bekleMs);
 }
 
-// Parazit filtreli enkoderle düz gitme (ileri: yon = +1, geri: yon = -1)
+// 1 ms arayla parazit filtreli okuma yardımcısı
+bool kararliTik(int pin, bool &durum, int &sayac) {
+  bool oku = (digitalRead(pin) == HIGH);
+  if (oku != durum) {
+    sayac++;
+    if (sayac >= KARARLI_ADET) {
+      durum = oku;
+      sayac = 0;
+      if (durum) return true; // LOW -> HIGH geçişinde 1 tik
+    }
+  } else {
+    sayac = 0;
+  }
+  return false;
+}
+
+// Enkoderle düz gitme (ileri: yon = +1, geri: yon = -1)
 void duzGitEnkoder(int yon, unsigned long sureMs) {
   int solBaz = HIZ + SOL_AYAR;
   int sagBaz = HIZ;
@@ -96,30 +115,8 @@ void duzGitEnkoder(int yon, unsigned long sureMs) {
   unsigned long sonYaz = millis();
 
   while (millis() - bas < sureMs) {
-    // 1 ms arayla kararlı okuma (motor parazitlerini tamamen eler)
-    bool solOku = (digitalRead(ENC_SOL) == HIGH);
-    if (solOku != solDurum) {
-      solSayac++;
-      if (solSayac >= KARARLI_ADET) {
-        solDurum = solOku;
-        solSayac = 0;
-        if (solDurum) solTik++; // LOW -> HIGH geçişinde 1 tik
-      }
-    } else {
-      solSayac = 0;
-    }
-
-    bool sagOku = (digitalRead(ENC_SAG) == HIGH);
-    if (sagOku != sagDurum) {
-      sagSayac++;
-      if (sagSayac >= KARARLI_ADET) {
-        sagDurum = sagOku;
-        sagSayac = 0;
-        if (sagDurum) sagTik++; // LOW -> HIGH geçişinde 1 tik
-      }
-    } else {
-      sagSayac = 0;
-    }
+    if (kararliTik(ENC_SOL, solDurum, solSayac)) solTik++;
+    if (kararliTik(ENC_SAG, sagDurum, sagSayac)) sagTik++;
 
     // Her 100 ms'de anlık hızları karşılaştır ve düzelt
     if (millis() - sonYaz >= ORNEK_MS) {
@@ -138,7 +135,7 @@ void duzGitEnkoder(int yon, unsigned long sureMs) {
       mevcutSag = yon * sagHiz;
       sur(mevcutSol, mevcutSag);
 
-      Serial.print("Sol:"); Serial.print(solTik);
+      Serial.print("DUZ -> Sol:"); Serial.print(solTik);
       Serial.print(" Sag:"); Serial.print(sagTik);
       Serial.print(" Duz:"); Serial.println(duzeltme);
 
@@ -148,6 +145,43 @@ void duzGitEnkoder(int yon, unsigned long sureMs) {
 
     delay(1);
   }
+}
+
+// Enkoder tik sayarak yumuşak yerinde dönüş (yon: +1 = sağa, -1 = sola)
+void donEnkoder(int yon, int hedefTik) {
+  bool solDurum = (digitalRead(ENC_SOL) == HIGH);
+  bool sagDurum = (digitalRead(ENC_SAG) == HIGH);
+  int solSayac = 0, sagSayac = 0;
+  unsigned long solTik = 0, sagTik = 0;
+
+  // Yavaş rampa ile kalkış (sağa: sol +, sağ - | sola: sol -, sağ +)
+  rampa(yon * DONUS_HIZ, -yon * DONUS_HIZ);
+
+  unsigned long bas = millis();
+  unsigned long sonYaz = millis();
+
+  while (millis() - bas < MAX_DONUS_MS) {
+    if (kararliTik(ENC_SOL, solDurum, solSayac)) solTik++;
+    if (kararliTik(ENC_SAG, sagDurum, sagSayac)) sagTik++;
+
+    unsigned long ortTik = (solTik + sagTik) / 2;
+
+    if (millis() - sonYaz >= 100) {
+      sonYaz = millis();
+      Serial.print("DONUS -> Sol:"); Serial.print(solTik);
+      Serial.print(" Sag:"); Serial.print(sagTik);
+      Serial.print(" Ort:"); Serial.println(ortTik);
+    }
+
+    if (ortTik >= (unsigned long)hedefTik) {
+      break;
+    }
+
+    delay(1);
+  }
+
+  Serial.print("DONUS BITTI -> Sol:"); Serial.print(solTik);
+  Serial.print(" Sag:"); Serial.println(sagTik);
 }
 
 void geriSayim(int saniye) {
@@ -178,18 +212,16 @@ void setup() {
   duzGitEnkoder(1, 4000);
   dur(500);
 
-  // 2. Sağa yumuşak dönüş (~1.1 sn, sol 165 / sağ 0)
-  rampa(DONUS_HIZ, IC_TEKER);
-  delay(DONUS_SURESI);
+  // 2. Sağa enkoderle ~90° yumuşak dönüş
+  donEnkoder(1, DONUS_TIK);
   dur(500);
 
   // 3. Enkoderle düz ileri (~2.5 sn)
   duzGitEnkoder(1, 2500);
   dur(500);
 
-  // 4. Sola yumuşak dönüş (~1.1 sn, sol 0 / sağ 165)
-  rampa(IC_TEKER, DONUS_HIZ);
-  delay(DONUS_SURESI);
+  // 4. Sola enkoderle ~90° yumuşak dönüş
+  donEnkoder(-1, DONUS_TIK);
   dur(500);
 
   // 5. Enkoderle düz geri (~2 sn)
