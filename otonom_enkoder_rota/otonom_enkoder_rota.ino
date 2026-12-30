@@ -1,7 +1,7 @@
 #include <Arduino.h>
 
-// TEKNOFEST Hazırlık - Enkoder Destekli Düz Gidiş & Yumuşak Dönüş Kodu
-// Donanım: Arduino UNO + Tek L298N + 4x1.5V (6V) AA Pil + 2x Sarı TT Motor + 2x LM393 Enkoder
+// TEKNOFEST Hazırlık - Enkoderli Hazır Rota Kodu (Parazit Filtreli Polling Sürümü)
+// Donanım: Arduino UNO + Tek L298N + 4x1.5V (6V) AA Pil + 2x Sarı TT Motor + 2x 3-pin Optik Enkoder
 //
 // Motor Pin Tablosu (L298N -> Arduino UNO):
 //   ENA (Yeşil)      -> D6 (PWM)
@@ -14,58 +14,37 @@
 // Enkoder Pinleri (3 pinli optik yarık sensör: VCC, OUT, GND):
 //   VCC -> Arduino 5V
 //   GND -> Arduino GND
-//   Sol enkoder OUT -> D2  (donanım kesmesi INT0)
-//   Sağ enkoder OUT -> D12 (pin değişim kesmesi PCINT4)
-//   (Ters bağladıysanız aşağıdaki iki sayıyı yer değiştirin!)
+//   Sol enkoder OUT -> D2
+//   Sağ enkoder OUT -> D12
+//
+// Okuma Yöntemi (enkoderli_duz.ino ile doğrulanmış):
+//   Donanım kesmesi kullanılmaz; her iki pin 1 ms arayla okunur ve
+//   ardışık 3 okumada (3 ms) kararlı kalan değişimler gerçek tik sayılır.
+//   Bu sayede motor EMI parazitleri tamamen elenir.
 
 const int ENA_L = 6, IN1_L = 4, IN2_L = 3; // Sol motor
 const int ENB_R = 5, IN3_R = 8, IN4_R = 7; // Sağ motor
 
-const int ENC_SOL_PIN = 2;   // Sol teker enkoderi
-const int ENC_SAG_PIN = 12;  // Sağ teker enkoderi
+const int ENC_SOL = 2;   // Sol enkoder OUT -> D2
+const int ENC_SAG = 12;  // Sağ enkoder OUT -> D12
 
 const bool SOL_TERS = false;
 const bool SAG_TERS = false;
 
-// Hız ve dönüş ayarları (arkadaşların çalışan hızı: 150)
+// Hız, trim ve yumuşak kavisli dönüş ayarları
 const int HIZ = 150;
+const int SOL_AYAR = -2;                  // Doğrulanmış temel denge ayarı
 const int IC_TEKER = 105;                 // Yumuşak kavisli dönüşte iç teker hızı
-const unsigned long DONUS_SURESI = 1500;  // ~90° yumuşak kavisli dönüş süresi
+const unsigned long DONUS_SURESI = 1500;  // ~90° yumuşak kavisli dönüş süresi (azsa 1700, fazlaysa 1300)
 
-// Enkoder düzeltme katsayısı (P kontrol):
-// İki teker arasındaki toplam tur farkını sıfırlamak için kullanılır.
-// Yavaş tepki verirse 3-4 yap, robot sağa-sola sallanırsa 1 yap.
-const int KP = 2;
-const int MAX_DUZELTME = 45;  // PWM en fazla bu kadar artırılır/azaltılır
-
-// Kesme içinde güncellenen enkoder sayaçları
-volatile unsigned long solTik = 0;
-volatile unsigned long sagTik = 0;
-volatile bool sonD12 = false;
+// Enkoder hız eşitleme ayarları (her 100 ms pencerede)
+const int KP = 2;                         // Sağa-sola sallanırsa 1 yap
+const int MAX_DUZELTME = 15;              // Sadece izlemek için 0 yapabilirsin
+const unsigned long ORNEK_MS = 100;       // 100 ms anlık hız penceresi (hata birikmez)
+const int KARARLI_ADET = 3;               // 3 ms boyunca aynı seviyedeyse gerçek tik say
 
 int mevcutSol = 0;
 int mevcutSag = 0;
-
-// D2 (INT0) kesmesi: sadece LOW -> HIGH (yükselen kenar) sayar
-void solEnkoderISR() {
-  solTik++;
-}
-
-// D12 (PCINT4 / Port B, bit 4) kesmesi: sadece LOW -> HIGH (yükselen kenar) sayar
-ISR(PCINT0_vect) {
-  bool simdi = (digitalRead(ENC_SAG_PIN) == HIGH);
-  if (simdi && !sonD12) {
-    sagTik++;
-  }
-  sonD12 = simdi;
-}
-
-void enkoderSifirla() {
-  noInterrupts();
-  solTik = 0;
-  sagTik = 0;
-  interrupts();
-}
 
 void motor(int en, int in1, int in2, int hiz, bool ters) {
   if (ters) hiz = -hiz;
@@ -99,38 +78,74 @@ void dur(unsigned long bekleMs) {
   delay(bekleMs);
 }
 
-// Enkoderle sağ ve sol tekeri eşitleyerek düz gitme
-// yon: +1 = ileri, -1 = geri
+// Parazit filtreli enkoderle düz gitme (ileri: yon = +1, geri: yon = -1)
 void duzGitEnkoder(int yon, unsigned long sureMs) {
-  enkoderSifirla();
-  rampa(yon * HIZ, yon * HIZ);
+  int solBaz = HIZ + SOL_AYAR;
+  int sagBaz = HIZ;
 
-  unsigned long baslangic = millis();
-  while (millis() - baslangic < sureMs) {
-    noInterrupts();
-    unsigned long s = solTik;
-    unsigned long g = sagTik;
-    interrupts();
+  rampa(yon * solBaz, yon * sagBaz);
 
-    // Sol öndeyse (+) sol yavaşlar, sağ hızlanır; sağ öndeyse (-) tersi
-    long fark = (long)s - (long)g;
-    int duzeltme = constrain((int)(fark * KP), -MAX_DUZELTME, MAX_DUZELTME);
+  bool solDurum = (digitalRead(ENC_SOL) == HIGH);
+  bool sagDurum = (digitalRead(ENC_SAG) == HIGH);
+  int solSayac = 0, sagSayac = 0;
+  unsigned long solTik = 0, sagTik = 0;
 
-    int solPwm = constrain(HIZ - duzeltme, 70, 230);
-    int sagPwm = constrain(HIZ + duzeltme, 70, 230);
+  int duzeltme = 0;
+  unsigned long bas = millis();
+  unsigned long sonYaz = millis();
 
-    mevcutSol = yon * solPwm;
-    mevcutSag = yon * sagPwm;
-    sur(mevcutSol, mevcutSag);
+  while (millis() - bas < sureMs) {
+    // 1 ms arayla kararlı okuma (motor parazitlerini tamamen eler)
+    bool solOku = (digitalRead(ENC_SOL) == HIGH);
+    if (solOku != solDurum) {
+      solSayac++;
+      if (solSayac >= KARARLI_ADET) {
+        solDurum = solOku;
+        solSayac = 0;
+        if (solDurum) solTik++; // LOW -> HIGH geçişinde 1 tik
+      }
+    } else {
+      solSayac = 0;
+    }
 
-    // USB bağlıyken Seri Monitör'de (115200) tik sayılarını ve ham D2/D12 durumunu kontrol edebilirsiniz
-    Serial.print("Sol:"); Serial.print(s);
-    Serial.print(" Sag:"); Serial.print(g);
-    Serial.print(" (D2:"); Serial.print(digitalRead(ENC_SOL_PIN));
-    Serial.print(" D12:"); Serial.print(digitalRead(ENC_SAG_PIN));
-    Serial.print(") Duzeltme:"); Serial.println(duzeltme);
+    bool sagOku = (digitalRead(ENC_SAG) == HIGH);
+    if (sagOku != sagDurum) {
+      sagSayac++;
+      if (sagSayac >= KARARLI_ADET) {
+        sagDurum = sagOku;
+        sagSayac = 0;
+        if (sagDurum) sagTik++; // LOW -> HIGH geçişinde 1 tik
+      }
+    } else {
+      sagSayac = 0;
+    }
 
-    delay(50);
+    // Her 100 ms'de anlık hızları karşılaştır ve düzelt
+    if (millis() - sonYaz >= ORNEK_MS) {
+      sonYaz = millis();
+
+      long fark = (long)solTik - (long)sagTik;
+      if (solTik > 0 && sagTik > 0 && MAX_DUZELTME > 0) {
+        duzeltme = (int)constrain(duzeltme + fark * KP, (long)-MAX_DUZELTME, (long)MAX_DUZELTME);
+      } else if (MAX_DUZELTME == 0) {
+        duzeltme = 0;
+      }
+
+      int solHiz = constrain(solBaz - duzeltme, 80, 220);
+      int sagHiz = constrain(sagBaz + duzeltme, 80, 220);
+      mevcutSol = yon * solHiz;
+      mevcutSag = yon * sagHiz;
+      sur(mevcutSol, mevcutSag);
+
+      Serial.print("Sol:"); Serial.print(solTik);
+      Serial.print(" Sag:"); Serial.print(sagTik);
+      Serial.print(" Duz:"); Serial.println(duzeltme);
+
+      solTik = 0;
+      sagTik = 0;
+    }
+
+    delay(1);
   }
 }
 
@@ -150,17 +165,8 @@ void setup() {
   for (int p : pinler) pinMode(p, OUTPUT);
   sur(0, 0);
 
-  // Enkoder pinlerini giriş olarak ayarla
-  pinMode(ENC_SOL_PIN, INPUT_PULLUP);
-  pinMode(ENC_SAG_PIN, INPUT_PULLUP);
-  sonD12 = (digitalRead(ENC_SAG_PIN) == HIGH);
-
-  // D2 için donanım kesmesi (INT0)
-  attachInterrupt(digitalPinToInterrupt(ENC_SOL_PIN), solEnkoderISR, RISING);
-
-  // D12 için pin değişim kesmesi (PCINT4 / PCICR PCIE0)
-  PCICR  |= (1 << PCIE0);
-  PCMSK0 |= (1 << PCINT4);
+  pinMode(ENC_SOL, INPUT_PULLUP);
+  pinMode(ENC_SAG, INPUT_PULLUP);
 
   // Robotu yere koymak / USB'yi çıkarmak için 5 saniye geri sayım (L ışığı yanıp söner)
   geriSayim(5);
@@ -172,7 +178,7 @@ void setup() {
   dur(500);
 
   // 2. Sağa yumuşak yay çiz (~1.5 sn)
-  rampa(HIZ, IC_TEKER);
+  rampa(HIZ + SOL_AYAR, IC_TEKER);
   delay(DONUS_SURESI);
   dur(500);
 
