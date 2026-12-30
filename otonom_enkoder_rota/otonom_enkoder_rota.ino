@@ -31,15 +31,16 @@ const int ENC_SAG = 12;  // Sağ enkoder OUT -> D12
 const bool SOL_TERS = false;
 const bool SAG_TERS = false;
 
-// Hız, trim ve yumuşak kavisli dönüş ayarları
+// Hız, trim ve yumuşak dönüş ayarları
 const int HIZ = 150;
-const int SOL_AYAR = -2;                  // Doğrulanmış temel denge ayarı
-const int IC_TEKER = 105;                 // Yumuşak kavisli dönüşte iç teker hızı
-const unsigned long DONUS_SURESI = 1500;  // ~90° yumuşak kavisli dönüş süresi (azsa 1700, fazlaysa 1300)
+const int SOL_AYAR = -4;                  // Hafif sağa kaymayı düzeltmek için -2 -> -4
+const int DONUS_HIZ = 165;                // Dönüşte dış teker hızı
+const int IC_TEKER = 0;                   // 0 = iç teker durur (yumuşak pivot dönüş; kavis istersen 50 yap)
+const unsigned long DONUS_SURESI = 1100;  // ~90° dönüş süresi (azsa 1300, fazlaysa 900)
 
 // Enkoder hız eşitleme ayarları (her 100 ms pencerede)
-const int KP = 2;                         // Sağa-sola sallanırsa 1 yap
-const int MAX_DUZELTME = 15;              // Sadece izlemek için 0 yapabilirsin
+const int KP = 1;                         // Yumuşak düzeltme
+const int MAX_DUZELTME = 10;              // Sadece izlemek için 0 yapabilirsin
 const unsigned long ORNEK_MS = 100;       // 100 ms anlık hız penceresi (hata birikmez)
 const int KARARLI_ADET = 3;               // 3 ms boyunca aynı seviyedeyse gerçek tik say
 
@@ -177,8 +178,8 @@ void setup() {
   duzGitEnkoder(1, 4000);
   dur(500);
 
-  // 2. Sağa yumuşak yay çiz (~1.5 sn)
-  rampa(HIZ + SOL_AYAR, IC_TEKER);
+  // 2. Sağa yumuşak dönüş (~1.1 sn, sol 165 / sağ 0)
+  rampa(DONUS_HIZ, IC_TEKER);
   delay(DONUS_SURESI);
   dur(500);
 
@@ -186,8 +187,8 @@ void setup() {
   duzGitEnkoder(1, 2500);
   dur(500);
 
-  // 4. Sola yumuşak yay çiz (~1.5 sn)
-  rampa(IC_TEKER, HIZ);
+  // 4. Sola yumuşak dönüş (~1.1 sn, sol 0 / sağ 165)
+  rampa(IC_TEKER, DONUS_HIZ);
   delay(DONUS_SURESI);
   dur(500);
 
