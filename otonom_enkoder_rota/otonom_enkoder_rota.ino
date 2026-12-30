@@ -33,17 +33,17 @@ const bool SAG_TERS = false;
 
 // Hız ve temel denge ayarları
 const int HIZ = 150;
-const int SOL_AYAR = -4;                  // Düz gidişte hafif sağa kaymayı dengeler
+const int SOL_AYAR = -8;                  // -4'te de hafif sağa kaydığı için -8
 
 // Enkoderli dönüş ayarları (süre yerine tik sayarak ~90° döner)
-// Tahmin: ~6.4 cm teker, 20 delik -> 1 tik ~1 cm. Yerinde 90° dönüş için ~10-14 tik.
-const int DONUS_HIZ = 140;                // Yavaş ve yumuşak yerinde dönüş hızı
-const int DONUS_TIK = 12;                 // Az dönerse 15 yap, fazla dönerse 9 yap
+// 140 hızı 6V pilde zayıf kaldığı için doğrulanmış L kodundaki 180 hızına çıkarıldı.
+const int DONUS_HIZ = 180;                // Yerde dönebilecek güçte yumuşak rampalı dönüş hızı
+const int DONUS_TIK = 16;                 // Az dönerse 20 yap, fazla dönerse 12 yap
 const unsigned long MAX_DONUS_MS = 3500;  // Güvenlik zaman aşımı (takılırsa sonsuza dek dönmesin)
 
 // Enkoder düz gidiş hız eşitleme ayarları (her 100 ms pencerede)
 const int KP = 1;                         // Yumuşak düzeltme
-const int MAX_DUZELTME = 10;              // Sadece izlemek için 0 yapabilirsin
+const int MAX_DUZELTME = 15;              // Sadece izlemek için 0 yapabilirsin
 const unsigned long ORNEK_MS = 100;       // 100 ms anlık hız penceresi (hata birikmez)
 const int KARARLI_ADET = 3;               // 3 ms boyunca aynı seviyedeyse gerçek tik say
 
